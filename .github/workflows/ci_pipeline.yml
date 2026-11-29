@@ -153,13 +153,7 @@ jobs:
         uv pip install -e .
       
     - name: Build Executable
-      shell: bash
-      run: |
-        uv build
-        uv pip install dist/*.whl
-        source .venv/bin/activate 2>/dev/null || source .venv/Scripts/activate
-        cd /tmp
-        coveragent --help
+      run: make installer
       
     - name: Test Executable (Windows)
       if: ${{ matrix.os == 'windows-latest' }}
