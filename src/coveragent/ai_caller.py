@@ -141,7 +141,12 @@ class AICaller:
             self.logger.info("Streaming results from LLM model...")
             try:
                 for chunk in response:
-                    print(chunk.choices[0].delta.content or "", end="", flush=True)
+                    if isinstance(chunk, dict):
+                        delta = chunk.get("choices", [{}])[0].get("delta") or {}
+                        content = delta.get("content") or ""
+                    else:
+                        content = chunk.choices[0].delta.content or ""
+                    print(content, end="", flush=True)
                     chunks.append(chunk)
                     # Optional: Delay to simulate more 'natural' response pacing
                     time.sleep(0.01)

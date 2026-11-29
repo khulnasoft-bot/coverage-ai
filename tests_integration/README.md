@@ -106,7 +106,7 @@ uv run python tests_integration/run_test_with_docker.py \
 ```python
     # Python FastAPI Example
     {
-        "docker_image": "embeddeddevops/python_fastapi:latest",
+        "docker_image": "khulnasoft/python_fastapi:latest",
         "source_file_path": "app.py",
         "test_file_path": "test_app.py",
         "test_command": r"pytest --cov=. --cov-report=xml --cov-report=term",

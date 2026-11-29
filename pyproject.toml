@@ -34,6 +34,8 @@ dependencies = [
     "fuzzywuzzy>=0.18.0",
     "python-levenshtein>=0.27.1",
     "defusedxml>=0.7.1",
+    "rich>=13",
+    "inquirerpy>=0.3.4",
 ]
 
 [project.optional-dependencies]

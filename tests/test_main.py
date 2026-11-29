@@ -191,3 +191,51 @@ class TestMain:
         ):
             args = parse_args(mock_settings)
             assert args.max_run_time_sec == 45
+
+    @patch("coveragent.settings.config_loader.get_settings")
+    def test_parse_args_interactive_relaxes_required(
+        self, mock_get_settings, mock_settings
+    ):
+        """Interactive mode should not require the mandatory file/command args."""
+        mock_get_settings.return_value = {"default": mock_settings}
+
+        with patch("sys.argv", ["program.py", "--interactive"]):
+            args = parse_args(mock_settings, interactive=True)
+
+        assert args.interactive is True
+        assert args.source_file_path is None
+        assert args.test_file_path is None
+        assert args.code_coverage_report_path is None
+        assert args.test_command is None
+
+    @patch("coveragent.settings.config_loader.get_settings")
+    def test_parse_args_interactive_short_flag(self, mock_get_settings, mock_settings):
+        """The -i shorthand should also enable interactive mode."""
+        mock_get_settings.return_value = {"default": mock_settings}
+
+        with patch("sys.argv", ["program.py", "-i"]):
+            args = parse_args(mock_settings, interactive=True)
+
+        assert args.interactive is True
+
+    @patch("coveragent.main.cli_ui.run_interactive_wizard")
+    @patch("coveragent.main.CoverAgent")
+    @patch("coveragent.settings.config_loader.get_settings")
+    def test_main_interactive_runs_wizard(
+        self,
+        mock_get_settings,
+        mock_coveragent,
+        mock_wizard,
+        mock_settings,
+        base_args,
+    ):
+        """main() should invoke the interactive wizard when --interactive is passed."""
+        mock_get_settings.return_value = {"default": mock_settings}
+        mock_wizard.return_value = base_args
+        mock_coveragent.return_value = MagicMock()
+
+        with patch("sys.argv", ["program.py", "--interactive"]):
+            main()
+
+        mock_wizard.assert_called_once()
+        mock_coveragent.return_value.run.assert_called_once()

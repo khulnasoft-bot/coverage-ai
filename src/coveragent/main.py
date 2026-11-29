@@ -1,31 +1,38 @@
 import argparse
 import os
+import sys
 
 from dynaconf import Dynaconf
 
+from coveragent import cli_ui
 from coveragent.coveragent import CoverAgent
 from coveragent.settings.config_loader import get_settings
 from coveragent.settings.config_schema import CoverAgentConfig
 from coveragent.version import __version__
 
 
-def parse_args(settings: Dynaconf) -> argparse.Namespace:
+def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namespace:
     """
     Parse command line arguments.
+
+    When ``interactive`` is True, the normally-required arguments become
+    optional so the interactive wizard can prompt for them.
     """
     parser = argparse.ArgumentParser(description=f"CoverAgent v{__version__}")
 
     # Accepts from environment variables first
     log_db_path = os.getenv("LOG_DB_PATH") or settings.get("log_db_path")
 
+    required = not interactive
+
     arg_definitions = [
         (
             "--source-file-path",
-            dict(type=str, required=True, help="Path to the source file."),
+            dict(type=str, required=required, help="Path to the source file."),
         ),
         (
             "--test-file-path",
-            dict(type=str, required=True, help="Path to the input test file."),
+            dict(type=str, required=required, help="Path to the input test file."),
         ),
         (
             "--project-root",
@@ -42,14 +49,16 @@ def parse_args(settings: Dynaconf) -> argparse.Namespace:
         (
             "--code-coverage-report-path",
             dict(
-                type=str, required=True, help="Path to the code coverage report file."
+                type=str,
+                required=required,
+                help="Path to the code coverage report file.",
             ),
         ),
         (
             "--test-command",
             dict(
                 type=str,
-                required=True,
+                required=required,
                 help="The command to run tests and generate coverage report.",
             ),
         ),
@@ -194,6 +203,13 @@ def parse_args(settings: Dynaconf) -> argparse.Namespace:
     for name, kwargs in arg_definitions:
         parser.add_argument(name, **kwargs)
 
+    parser.add_argument(
+        "--interactive",
+        "-i",
+        action="store_true",
+        help="Launch an interactive prompt to configure the run.",
+    )
+
     # Create mutually exclusive group
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
@@ -218,11 +234,28 @@ def parse_args(settings: Dynaconf) -> argparse.Namespace:
 
 
 def main():
+    interactive_mode = (
+        "--interactive" in sys.argv[1:]
+        or "-i" in sys.argv[1:]
+        or (len(sys.argv) == 1 and cli_ui.is_interactive_terminal())
+    )
+
     settings = get_settings().get("default")
-    args = parse_args(settings)
+    args = parse_args(settings, interactive=interactive_mode)
+
+    if getattr(args, "interactive", False):
+        args = cli_ui.run_interactive_wizard(args, settings)
+
     config = CoverAgentConfig.from_cli_args_with_defaults(args)
     agent = CoverAgent(config)
-    agent.run()
+
+    if not interactive_mode and cli_ui.is_interactive_terminal():
+        cli_ui.print_banner()
+
+    with cli_ui.run_status("CoverAgent is generating and validating tests"):
+        agent.run()
+
+    cli_ui.print_run_summary(agent, config)
 
 
 if __name__ == "__main__":

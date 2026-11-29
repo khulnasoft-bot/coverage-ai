@@ -1,6 +1,7 @@
 import asyncio
 import copy
 
+from coveragent import cli_ui
 from coveragent.ai_caller import AICaller
 from coveragent.coveragent import CoverAgent
 from coveragent.lsp_logic.ContextHelper import ContextHelper
@@ -22,14 +23,14 @@ async def run():
 
     # scan the project directory for test files
     test_files = find_test_files(args)
-    print(
-        "============\nTest files to be extended:\n"
-        + "".join(f"{f}\n============\n" for f in test_files)
+    cli_ui.console.print(
+        "[bold]Test files to be extended:[/bold]\n"
+        + "\n".join(f"  • {f}" for f in test_files)
     )
 
     # start the language server
     async with context_helper.start_server():
-        print("LSP server initialized.")
+        cli_ui.console.print("[green]LSP server initialized.[/green]")
 
         generate_log_files = not args.suppress_log_files
         api_base = getattr(args, "api_base", "")
@@ -41,14 +42,15 @@ async def run():
         for test_file in test_files:
             # Find the context files for the test file
             context_files = await context_helper.find_test_file_context(test_file)
-            print(
-                "Context files for test file '{}':\n{}".format(
-                    test_file, "".join(f"{f}\n" for f in context_files)
-                )
+            cli_ui.console.print(
+                f"[bold]Context files[/bold] for [cyan]{test_file}[/cyan]:\n"
+                + "\n".join(f"  • {f}" for f in context_files)
             )
 
             # Analyze the test file against the context files
-            print("\nAnalyzing test file against context files...")
+            cli_ui.console.print(
+                "\n[bold]Analyzing test file against context files...[/bold]"
+            )
             source_file, context_files_include = await context_helper.analyze_context(
                 test_file, context_files, ai_caller
             )
@@ -66,8 +68,9 @@ async def run():
                     agent = CoverAgent(config)
                     agent.run()
                 except Exception as e:
-                    print(f"Error running CoverAgent for test file '{test_file}': {e}")
-                    pass
+                    cli_ui.console.print(
+                        f"[red]Error running CoverAgent for test file '{test_file}': {e}[/red]"
+                    )
 
 
 def main():

@@ -131,6 +131,14 @@ coveragent \
 You can use the example code below to try out the CoverAgent.
 (Note that the [usage_examples](docs/usage_examples.md) file provides more elaborate examples of how to use the CoverAgent)
 
+#### Interactive mode
+
+Running `coveragent` with no arguments in a terminal (or passing `--interactive` / `-i`) launches an interactive prompt that walks you through the source file, test file, coverage report, test command, and optional advanced settings:
+
+```shell
+coveragent --interactive
+```
+
 #### Python
 
 Follow the steps in the README.md file located in the `templated_tests/python_fastapi/` directory to setup an environment, then return to the root of the repository, and run the following command to add tests to the **python fastapi** example:
@@ -199,7 +207,7 @@ it will use the recorded responses to generate tests without calling the LLM if 
 You may also record LLM responses from a separate test run. Run a test as you normally would, and add the `--record-mode` flag to the command:
 ```shell
 uv run python tests_integration/run_test_with_docker.py \
-  --docker-image "embeddeddevops/python_fastapi:latest" \
+  --docker-image "khulnasoft/python_fastapi:latest" \
   --source-file-path "app.py" \
   --test-file-path "test_app.py" \
   --code-coverage-report-path "coverage.xml" \

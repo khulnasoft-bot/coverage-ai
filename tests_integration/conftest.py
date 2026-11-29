@@ -27,8 +27,18 @@ def check_coveragent_binary() -> None:
             f"coveragent binary not found at {binary_path}. "
             f"Please build the binary using the tests_integration/build_installer.sh script before running tests."
         )
-    else:
-        logging.info(f"coveragent binary found at {binary_path}.")
+
+    with open(binary_path, "rb") as f:
+        magic = f.read(4)
+    if magic != b"\x7fELF":
+        raise RuntimeError(
+            f"coveragent binary at {binary_path} is not a Linux executable "
+            f"(found {magic!r} instead of ELF magic). The e2e Docker tests require "
+            f"a Linux build. Please rebuild it using the "
+            f"tests_integration/build_installer.sh script before running tests."
+        )
+
+    logging.info(f"coveragent binary found at {binary_path}.")
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

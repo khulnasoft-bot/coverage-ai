@@ -1,9 +1,11 @@
 # Makefile
-SITE_PACKAGES=$(shell uv run python -c "import wandb, os; print(os.path.dirname(wandb.__file__))")
 DIFF_COVER_TEMPLATES=$(shell uv run python -c "import diff_cover, os; print(os.path.join(os.path.dirname(diff_cover.__file__), 'templates'))")
 TOML_FILES=$(shell find src/coveragent/settings -name "*.toml" | sed 's/.*/-\-add-data "&:."/' | tr '\n' ' ')
 
-.PHONY: test build installer
+DOCKER_IMAGE ?= khulnasoft/coveragent
+DOCKER_TAG ?= latest
+
+.PHONY: test build installer e2e-docker-build-push
 
 # Run unit tests with Pytest
 test:
@@ -41,15 +43,23 @@ installer:
 	uv run pyinstaller \
 		--add-data "src/coveragent/version.txt:." \
 		$(TOML_FILES) \
-		--add-data "$(SITE_PACKAGES)/vendor:wandb/vendor" \
 		--add-data "build_helpers/anthropic_tokenizer.json:litellm/litellm_core_utils/tokenizers" \
 		--add-data "$(DIFF_COVER_TEMPLATES):diff_cover/templates" \
 		--hidden-import=tiktoken_ext.openai_public \
 		--hidden-import=tiktoken_ext \
 		--hidden-import=wandb \
 		--hidden-import=tree_sitter \
-		--hidden-import=wandb_gql \
+		--collect-submodules litellm.rust_bridge.host \
 		--onefile \
 		--name coveragent \
 		src/coveragent/main.py
+
+# Build the coveragent installer Docker image (linux/amd64), run the
+# installer inside it to produce dist/coveragent, and push to the registry.
+# Override with: make e2e-docker-build-push DOCKER_IMAGE=org/name DOCKER_TAG=v1.0.0
+e2e-docker-build-push:
+	docker build --platform linux/amd64 -t $(DOCKER_IMAGE):$(DOCKER_TAG) -f Dockerfile .
+	mkdir -p dist
+	docker run --platform linux/amd64 --rm --volume "$(PWD)/dist:/app/dist" $(DOCKER_IMAGE):$(DOCKER_TAG)
+	docker push $(DOCKER_IMAGE):$(DOCKER_TAG)
 

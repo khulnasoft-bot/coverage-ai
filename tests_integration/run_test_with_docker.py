@@ -293,7 +293,7 @@ def compose_test_command(test_args: argparse.Namespace) -> list:
         str(test_args.max_run_time_sec),
     ]
 
-    if test_args.strict_coverage:
+    if getattr(test_args, "strict_coverage", False):
         command.append("--strict-coverage")
 
     if test_args.model:
