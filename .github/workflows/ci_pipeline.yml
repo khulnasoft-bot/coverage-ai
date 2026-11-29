@@ -113,6 +113,7 @@ jobs:
         run: |
           uv build
           uv pip install dist/*.whl
+          source .venv/bin/activate
           cd /tmp
           coveragent --help
 
@@ -152,9 +153,11 @@ jobs:
         uv pip install -e .
       
     - name: Build Executable
+      shell: bash
       run: |
         uv build
         uv pip install dist/*.whl
+        source .venv/bin/activate 2>/dev/null || source .venv/Scripts/activate
         cd /tmp
         coveragent --help
       
