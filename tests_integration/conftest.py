@@ -4,8 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from coverage_ai.settings.config_loader import get_settings
-
+from coveragent.settings.config_loader import get_settings
 
 SETTINGS = get_settings().get("default")
 
@@ -15,21 +14,21 @@ def pytest_configure(config: pytest.Config) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
-def check_coverage_ai_binary() -> None:
+def check_coveragent_binary() -> None:
     """
-    Checks if the cover-agent binary exists in the configured path.
+    Checks if the coveragent binary exists in the configured path.
 
     Raises:
-        RuntimeError: If the cover-agent binary is not found in the expected location.
+        RuntimeError: If the coveragent binary is not found in the expected location.
     """
-    binary_path = Path(SETTINGS.get("coverage_ai_host_folder"))
+    binary_path = Path(SETTINGS.get("coveragent_host_folder"))
     if not binary_path.exists() or not binary_path.is_file():
         raise RuntimeError(
-            f"cover-agent binary not found at {binary_path}. "
+            f"coveragent binary not found at {binary_path}. "
             f"Please build the binary using the tests_integration/build_installer.sh script before running tests."
         )
     else:
-        logging.info(f"cover-agent binary found at {binary_path}.")
+        logging.info(f"coveragent binary found at {binary_path}.")
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -41,7 +40,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
     # Check if binary exists only if the test is marked with 'e2e_docker'
     if markers == "e2e_docker":
-        check_coverage_ai_binary()
+        check_coveragent_binary()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

@@ -1,5 +1,4 @@
-from coverage_ai.settings.config_schema import CoverageType
-
+from coveragent.settings.config_schema import CoverageType
 
 TESTS = [
     # C Calculator Example
@@ -154,7 +153,7 @@ TESTS = [
         "test_file_path": "test/LibSpec.hs",
         "test_command": r"cabal test --test-show-details=direct",
         "code_coverage_report_path": "tix/haskell_calc.tix",
-        "coverage_type": CoverageType.HPC.value,
+        "coverage_type": "hpc",
         "max_iterations": 4,
         "desired_coverage": 55,
     },

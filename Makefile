@@ -1,7 +1,7 @@
 # Makefile
-SITE_PACKAGES=$(shell python3 -c "import wandb, os; print(os.path.dirname(wandb.__file__))")
-DIFF_COVER_TEMPLATES=$(shell python3 -c "import diff_cover, os; print(os.path.join(os.path.dirname(diff_cover.__file__), 'templates'))")
-TOML_FILES=$(shell find coverage_ai/settings -name "*.toml" | sed 's/.*/-\-add-data "&:."/' | tr '\n' ' ')
+SITE_PACKAGES=$(shell uv run python -c "import wandb, os; print(os.path.dirname(wandb.__file__))")
+DIFF_COVER_TEMPLATES=$(shell uv run python -c "import diff_cover, os; print(os.path.join(os.path.dirname(diff_cover.__file__), 'templates'))")
+TOML_FILES=$(shell find src/coveragent/settings -name "*.toml" | sed 's/.*/-\-add-data "&:."/' | tr '\n' ' ')
 
 .PHONY: test build installer
 
@@ -10,7 +10,8 @@ test:
 	uv run pytest \
 		-m "not e2e_docker" \
 		--junitxml=testLog.xml \
-		--cov=coverage_ai \
+		--cov=coveragent \
+		--cov-config=pyproject.toml \
 		--cov-report=xml:cobertura.xml \
 		--cov-report=term \
 		--cov-fail-under=65 \
@@ -38,7 +39,7 @@ setup-installer:
 # Build an executable using Pyinstaller
 installer:
 	uv run pyinstaller \
-		--add-data "coverage_ai/version.txt:." \
+		--add-data "src/coveragent/version.txt:." \
 		$(TOML_FILES) \
 		--add-data "$(SITE_PACKAGES)/vendor:wandb/vendor" \
 		--add-data "build_helpers/anthropic_tokenizer.json:litellm/litellm_core_utils/tokenizers" \
@@ -49,6 +50,6 @@ installer:
 		--hidden-import=tree_sitter \
 		--hidden-import=wandb_gql \
 		--onefile \
-		--name cover-agent \
-		coverage_ai/main.py
+		--name coveragent \
+		src/coveragent/main.py
 
