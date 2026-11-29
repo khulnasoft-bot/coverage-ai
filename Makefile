@@ -1,5 +1,6 @@
 # Makefile
 DIFF_COVER_TEMPLATES=$(shell uv run python -c "import diff_cover, os; print(os.path.join(os.path.dirname(diff_cover.__file__), 'templates'))")
+LITELLM_CONTAINERS=$(shell uv run python -c "import litellm, os; print(os.path.join(os.path.dirname(litellm.__file__), 'containers'))")
 TOML_FILES=$(shell find src/coveragent/settings -name "*.toml" | sed 's/.*/-\-add-data "&:."/' | tr '\n' ' ')
 
 DOCKER_IMAGE ?= khulnasoft/coveragent
@@ -45,6 +46,7 @@ installer:
 		$(TOML_FILES) \
 		--add-data "build_helpers/anthropic_tokenizer.json:litellm/litellm_core_utils/tokenizers" \
 		--add-data "$(DIFF_COVER_TEMPLATES):diff_cover/templates" \
+		--add-data "$(LITELLM_CONTAINERS):litellm/containers" \
 		--hidden-import=tiktoken_ext.openai_public \
 		--hidden-import=tiktoken_ext \
 		--hidden-import=wandb \
