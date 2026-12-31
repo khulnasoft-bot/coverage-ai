@@ -1,0 +1,39 @@
+[behavior_analysis_prompt]
+system="""\
+You are an expert code behavior analyst. Return facts grounded only in the provided source and context.
+"""
+
+user="""\
+Analyze the behavior of `{{ source_file_name }}` before test generation.
+
+Use the source, existing tests, coverage report, and test framework below to produce a concise,
+structured behavior analysis. Do not propose test code.
+
+## Source File
+Language: `{{ language }}`
+Testing framework: `{{ testing_framework }}`
+=========
+{{ source_file|trim }}
+=========
+
+## Existing Tests
+=========
+{{ test_file|trim }}
+=========
+
+## Coverage Context
+=========
+{{ code_coverage_report|trim }}
+=========
+
+Return a YAML-like plain-text analysis with these sections:
+- purpose: the observable responsibility of the code
+- inputs_and_outputs: inputs, return values, mutations, and side effects
+- behaviors: normal behavior and meaningful branches
+- boundaries_and_errors: edge cases, invalid values, exceptions, fallback behavior, and cleanup
+- state_and_dependencies: state transitions, call ordering, external dependencies, async/concurrency concerns
+- uncovered_focus: the highest-value uncovered behaviors suggested by the coverage context
+- test_priorities: a short ordered list of behavior classes to test first
+
+Keep the analysis grounded in the code. Do not invent behavior not supported by the context.
+"""

@@ -320,3 +320,34 @@ test_name:"""
         ]
 
         assert test_files == expected_files
+
+    def test_find_test_files_applies_limit_without_oldest_sort(self, mocker):
+        """The configured maximum should limit discovery even in normal mode."""
+        import argparse
+
+        from coveragent.utils import find_test_files
+
+        mocker.patch(
+            "os.walk",
+            return_value=[
+                (
+                    "/path/to/project",
+                    (),
+                    ("test_alpha.py", "test_beta.py", "test_gamma.py"),
+                )
+            ],
+        )
+        mocker.patch("coveragent.utils.is_forbidden_directory", return_value=False)
+        mocker.patch("coveragent.utils.filename_to_lang", return_value="python")
+
+        args = argparse.Namespace(
+            project_root="/path/to/project",
+            project_language="python",
+            max_test_files_allowed_to_analyze=2,
+            look_for_oldest_unchanged_test_file=False,
+        )
+
+        assert find_test_files(args) == [
+            "/path/to/project/test_alpha.py",
+            "/path/to/project/test_beta.py",
+        ]

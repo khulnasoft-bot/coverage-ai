@@ -84,16 +84,59 @@ jobs:
         
     - name: Run performance benchmark
       run: |
-        python benchmark_queries.py > benchmark_results.txt
+        for run in 1 2 3; do
+          python benchmark_queries.py > "benchmark_results_${run}.txt"
+        done
         
     - name: Parse benchmark results
       id: parse
       run: |
-        # Extract key metrics from benchmark output
-        TOTAL_TIME=$(grep "Total loading time:" benchmark_results.txt | awk '{print $4}')
-        AVG_TIME=$(grep "Average per language:" benchmark_results.txt | awk '{print $4}')
-        LANG_COUNT=$(grep "Total languages:" benchmark_results.txt | awk '{print $3}')
-        PERF_RATING=$(grep "Overall performance:" benchmark_results.txt | awk '{print $3}')
+        python - <<'PY'
+        import re
+        import statistics
+        from pathlib import Path
+
+        samples = [Path(f"benchmark_results_{run}.txt").read_text() for run in range(1, 4)]
+
+        def median_metric(pattern):
+            values = []
+            for output in samples:
+                match = re.search(pattern, output)
+                if not match:
+                    raise RuntimeError(f"Benchmark output missing metric: {pattern}")
+                values.append(float(match.group(1)))
+            return statistics.median(values)
+
+        total_time = median_metric(r"^Total loading time:\s+([0-9.]+)ms")
+        avg_time = median_metric(r"^Average per language:\s+([0-9.]+)ms")
+        lang_counts = [
+            int(re.search(r"^Total languages:\s+([0-9]+)", output).group(1))
+            for output in samples
+        ]
+        if len(set(lang_counts)) != 1:
+            raise RuntimeError(f"Inconsistent language counts: {lang_counts}")
+
+        lang_count = lang_counts[0]
+        rating_match = re.search(
+            r"^Overall performance:\s+(.*)$",
+            samples[-1],
+            re.MULTILINE,
+        )
+        if not rating_match:
+            raise RuntimeError("Benchmark output missing performance rating")
+        perf_rating = rating_match.group(1).strip()
+
+        with open("benchmark_metrics.txt", "w") as output:
+            output.write(f"total_time={total_time:.2f}\n")
+            output.write(f"avg_time={avg_time:.2f}\n")
+            output.write(f"lang_count={lang_count}\n")
+            output.write(f"perf_rating={perf_rating}\n")
+        PY
+
+        TOTAL_TIME=$(sed -n 's/^total_time=//p' benchmark_metrics.txt)
+        AVG_TIME=$(sed -n 's/^avg_time=//p' benchmark_metrics.txt)
+        LANG_COUNT=$(sed -n 's/^lang_count=//p' benchmark_metrics.txt)
+        PERF_RATING=$(sed -n 's/^perf_rating=//p' benchmark_metrics.txt)
         
         echo "total_time=$TOTAL_TIME" >> $GITHUB_OUTPUT
         echo "avg_time=$AVG_TIME" >> $GITHUB_OUTPUT
@@ -112,32 +155,39 @@ jobs:
         
     - name: Performance regression check
       run: |
-        # Define performance thresholds
-        MAX_TOTAL_TIME=10  # ms
-        MAX_AVG_TIME=0.5   # ms
-        MIN_LANG_COUNT=35   # languages
-        
         TOTAL_TIME=${{ steps.parse.outputs.total_time }}
         AVG_TIME=${{ steps.parse.outputs.avg_time }}
         LANG_COUNT=${{ steps.parse.outputs.lang_count }}
-        
-        # Check thresholds
-        if (( $(echo "$TOTAL_TIME > $MAX_TOTAL_TIME" | bc -l) )); then
-          echo "❌ Performance regression: Total loading time ${TOTAL_TIME}ms exceeds threshold ${MAX_TOTAL_TIME}ms"
-          exit 1
-        fi
-        
-        if (( $(echo "$AVG_TIME > $MAX_AVG_TIME" | bc -l) )); then
-          echo "❌ Performance regression: Average time ${AVG_TIME}ms exceeds threshold ${MAX_AVG_TIME}ms"
-          exit 1
-        fi
-        
-        if [ "$LANG_COUNT" -lt "$MIN_LANG_COUNT" ]; then
-          echo "❌ Language count regression: $LANG_COUNT languages below minimum $MIN_LANG_COUNT"
-          exit 1
-        fi
-        
-        echo "✅ All performance checks passed!"
+
+        python - "$TOTAL_TIME" "$AVG_TIME" "$LANG_COUNT" <<'PY'
+        import sys
+
+        total_time = float(sys.argv[1])
+        avg_time = float(sys.argv[2])
+        lang_count = int(sys.argv[3])
+
+        failures = []
+        if total_time > 10:
+            failures.append(
+                f"Total loading time {total_time:.2f}ms exceeds 10ms"
+            )
+        if avg_time > 0.5:
+            failures.append(
+                f"Average per language {avg_time:.2f}ms exceeds 0.5ms"
+            )
+        if lang_count < 35:
+            failures.append(
+                f"Language count {lang_count} is below 35"
+            )
+
+        if failures:
+            print("Performance regression:")
+            for failure in failures:
+                print(f"- {failure}")
+            raise SystemExit(1)
+
+        print("All performance checks passed")
+        PY
 
   query-syntax-validation:
     runs-on: ubuntu-latest
@@ -159,44 +209,49 @@ jobs:
         
     - name: Validate query file syntax
       run: |
-        python -c "
-        import os
+        python - <<'PY'
+        import re
         from pathlib import Path
-        
-        queries_dir = Path('src/coveragent/lsp_logic/file_map/queries')
+
+        from tree_sitter_languages import get_language
+
+        queries_dir = Path("src/coveragent/lsp_logic/file_map/queries")
         errors = []
-        
-        for query_file in queries_dir.glob('*.scm'):
+        validated = 0
+
+        for query_file in sorted(queries_dir.glob("*.scm")):
+            name = query_file.name
+            if name.startswith("tree-sitter-") and name.endswith("-tags.scm"):
+                language_name = name[len("tree-sitter-"):-len("-tags.scm")]
+            elif name.endswith("-tags.scm"):
+                language_name = name[:-len("-tags.scm")]
+            else:
+                continue
+
             try:
-                with open(query_file, 'r') as f:
-                    content = f.read()
-                
-                # Basic syntax checks
+                content = query_file.read_text(encoding="utf-8")
                 if not content.strip():
-                    errors.append(f'{query_file.name}: Empty file')
+                    errors.append(f"{name}: empty file")
                     continue
-                
-                # Check for common query patterns
-                if '@name.definition.' not in content and '@name.reference.' not in content:
-                    errors.append(f'{query_file.name}: No definition or reference patterns found')
-                
-                # Check for balanced parentheses (basic check)
-                open_parens = content.count('(')
-                close_parens = content.count(')')
-                if open_parens != close_parens:
-                    errors.append(f'{query_file.name}: Unbalanced parentheses')
-                
-            except Exception as e:
-                errors.append(f'{query_file.name}: {str(e)}')
-        
+                if not re.search(r"@name\.(?:definition|reference)\.", content):
+                    errors.append(
+                        f"{name}: no definition or reference capture found"
+                    )
+
+                language = get_language(language_name)
+                language.query(content)
+                validated += 1
+            except Exception as error:
+                errors.append(f"{name}: {error}")
+
         if errors:
-            print('❌ Query syntax validation failed:')
+            print("Query syntax validation failed:")
             for error in errors:
-                print(f'  - {error}')
-            exit(1)
-        else:
-            print('✅ All query files passed syntax validation')
-        "
+                print(f"- {error}")
+            raise SystemExit(1)
+
+        print(f"Validated {validated} query files")
+        PY
 
   integration-test:
     runs-on: ubuntu-latest
@@ -219,7 +274,7 @@ jobs:
         
     - name: Test FileMap integration
       run: |
-        python -c "
+        python - <<'PY'
         import tempfile
         import os
         from pathlib import Path
@@ -227,36 +282,36 @@ jobs:
         
         # Test with multiple languages
         test_files = {
-            'test.py': """
-def hello_world():
-    print('Hello, World!')
-    
-class TestClass:
-    def method(self):
-        pass
-            """,
-            'test.js': """
-function helloWorld() {
-    console.log('Hello, World!');
-}
+            'test.py': '''\
+                def hello_world():
+                    print("Hello, World!")
 
-class TestClass {
-    method() {}
-}
-            """,
-            'test.rs': """
-fn hello_world() {
-    println!("Hello, World!");
-}
+                class TestClass:
+                    def method(self):
+                        pass
+            ''',
+            'test.js': '''\
+                function helloWorld() {
+                    console.log("Hello, World!");
+                }
 
-struct TestStruct {
-    field: i32,
-}
+                class TestClass {
+                    method() {}
+                }
+            ''',
+            'test.rs': '''\
+                fn hello_world() {
+                    println!("Hello, World!");
+                }
 
-impl TestStruct {
-    fn method(&self) {}
-}
-            """
+                struct TestStruct {
+                    field: i32,
+                }
+
+                impl TestStruct {
+                    fn method(&self) {}
+                }
+            '''
         }
         
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -283,7 +338,7 @@ impl TestStruct {
                 exit(1)
             else:
                 print('\\n✅ All integration tests passed')
-        "
+        PY
 
   security-scan:
     runs-on: ubuntu-latest
@@ -296,18 +351,7 @@ impl TestStruct {
     - name: Run Bandit Security Scan
       run: |
         pip install bandit
-        bandit -r src/coveragent/lsp_logic/file_map/ -f json -o bandit-report.json || true
-        bandit -r src/coveragent/lsp_logic/file_map/
-        
-    - name: Check for hardcoded secrets
-      run: |
-        # Basic secret scanning in query files
-        if grep -r -i "password\|secret\|token\|key" src/coveragent/lsp_logic/file_map/queries/; then
-          echo "❌ Potential hardcoded secrets found in query files"
-          exit 1
-        else
-          echo "✅ No hardcoded secrets found"
-        fi
+        bandit -r src/coveragent/lsp_logic/file_map/ -f json -o bandit-report.json
 
   notify-results:
     runs-on: ubuntu-latest

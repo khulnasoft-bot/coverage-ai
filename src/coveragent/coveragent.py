@@ -125,6 +125,7 @@ class CoverAgent:
             use_report_coverage_feature_flag=self.config.use_report_coverage_feature_flag,
             agent_completion=self.agent_completion,
             generate_log_files=self.generate_log_files,
+            data_sources=getattr(self.config, "data_sources", None),
         )
 
         # Initialize test validator with configuration

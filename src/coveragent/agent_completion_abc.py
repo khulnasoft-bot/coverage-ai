@@ -10,6 +10,25 @@ class AgentCompletionABC(ABC):
     metadata (e.g. token usage and the generated prompt).
     """
 
+    def analyze_code_behavior(
+        self,
+        source_file_name: str,
+        source_file: str,
+        language: str,
+        test_file: str,
+        test_file_name: str,
+        code_coverage_report: str,
+        testing_framework: str,
+    ) -> Tuple[str, int, int, str]:
+        """
+        Analyze code behavior before test generation.
+
+        The default implementation is intentionally neutral so custom agent
+        completion implementations remain compatible if they do not yet provide
+        behavior-aware analysis.
+        """
+        return "", 0, 0, ""
+
     @abstractmethod
     def generate_tests(
         self,
@@ -24,6 +43,8 @@ class AgentCompletionABC(ABC):
         additional_instructions_text: str = None,
         additional_includes_section: str = None,
         failed_tests_section: str = None,
+        behavior_analysis: str = None,
+        data_source_context: str = None,
     ) -> Tuple[str, int, int, str]:
         """
         Generates additional unit tests to improve coverage or handle edge cases.

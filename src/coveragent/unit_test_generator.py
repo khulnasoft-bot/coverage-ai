@@ -1,3 +1,4 @@
+import inspect
 import json
 import os
 
@@ -5,6 +6,7 @@ from typing import Optional
 
 from coveragent.agent_completion_abc import AgentCompletionABC
 from coveragent.custom_logger import CustomLogger
+from coveragent.data_sources import DataSourceManager, SourceContext
 from coveragent.file_preprocessor import FilePreprocessor
 from coveragent.settings.config_loader import get_settings
 from coveragent.utils import load_yaml
@@ -27,6 +29,8 @@ class UnitTestGenerator:
         project_root: str = "",
         logger: Optional[CustomLogger] = None,
         generate_log_files: bool = True,
+        data_sources=None,
+        source_integrations=None,
     ):
         """
         Initialize the UnitTestGenerator class with the provided parameters.
@@ -69,6 +73,7 @@ class UnitTestGenerator:
         self.llm_model = llm_model
         self.agent_completion = agent_completion
         self.generate_log_files = generate_log_files
+        self.data_sources = source_integrations if source_integrations is not None else data_sources
 
         # Get the logger instance from CustomLogger
         self.logger = logger or CustomLogger.get_logger(
@@ -180,27 +185,95 @@ class UnitTestGenerator:
             Exception: If there is an error during test generation, such as a parsing error while processing the AI model response.
         """
         failed_test_runs_value = self.check_for_failed_test_runs(failed_test_runs)
-
-        max_tests_per_run = get_settings().get("default").get("max_tests_per_run", 4)
-        response, prompt_token_count, response_token_count, self.prompt = (
-            self.agent_completion.generate_tests(
+        data_source_context = DataSourceManager.collect(
+            self.data_sources,
+            SourceContext(
                 source_file_name=os.path.relpath(
                     self.source_file_path, self.project_root
                 ),
-                max_tests=max_tests_per_run,
-                source_file_numbered="\n".join(
-                    f"{i + 1} {line}"
-                    for i, line in enumerate(self.source_code.split("\n"))
+                source_code=self.source_code,
+                language=language,
+                test_file_name=os.path.relpath(
+                    self.test_file_path, self.project_root
                 ),
-                code_coverage_report=code_coverage_report,
-                additional_instructions_text=self.additional_instructions,
-                additional_includes_section=self.included_files,
+            ),
+        )
+
+        behavior_analysis = ""
+        try:
+            analysis_result = self.agent_completion.analyze_code_behavior(
+                source_file_name=os.path.relpath(
+                    self.source_file_path, self.project_root
+                ),
+                source_file=self.source_code,
                 language=language,
                 test_file=self.test_code,
-                failed_tests_section=failed_test_runs_value,
                 test_file_name=os.path.relpath(self.test_file_path, self.project_root),
+                code_coverage_report=code_coverage_report,
                 testing_framework=testing_framework,
             )
+            if isinstance(analysis_result, tuple) and len(analysis_result) == 4:
+                if isinstance(analysis_result[0], str):
+                    behavior_analysis = analysis_result[0].strip()
+                self.total_input_token_count += analysis_result[1]
+                self.total_output_token_count += analysis_result[2]
+        except Exception as e:
+            self.logger.error(f"Error during behavior analysis: {e}")
+
+        max_tests_per_run = get_settings().get("default").get("max_tests_per_run", 4)
+        generation_kwargs = dict(
+            source_file_name=os.path.relpath(
+                self.source_file_path, self.project_root
+            ),
+            max_tests=max_tests_per_run,
+            source_file_numbered="\n".join(
+                f"{i + 1} {line}"
+                for i, line in enumerate(self.source_code.split("\n"))
+            ),
+            code_coverage_report=code_coverage_report,
+            additional_instructions_text=self.additional_instructions,
+            additional_includes_section=self.included_files,
+            language=language,
+            test_file=self.test_code,
+            failed_tests_section=failed_test_runs_value,
+            test_file_name=os.path.relpath(self.test_file_path, self.project_root),
+            testing_framework=testing_framework,
+        )
+
+        generate_signature = inspect.signature(
+            self.agent_completion.generate_tests
+        )
+        accepts_var_keyword = any(
+            parameter.kind == inspect.Parameter.VAR_KEYWORD
+            for parameter in generate_signature.parameters.values()
+        )
+        if "data_source_context" in generate_signature.parameters or accepts_var_keyword:
+            generation_kwargs["data_source_context"] = data_source_context
+        elif data_source_context:
+            generation_kwargs["additional_instructions_text"] = (
+                data_source_context
+                + "\n\n"
+                + generation_kwargs["additional_instructions_text"]
+            ).strip()
+        if (
+            "behavior_analysis" in generate_signature.parameters
+            or any(
+                parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in generate_signature.parameters.values()
+            )
+        ):
+            generation_kwargs["behavior_analysis"] = behavior_analysis
+        elif behavior_analysis:
+            fallback_text = (
+                "Behavior analysis for the source code:\n"
+                f"{behavior_analysis}\n\n"
+            )
+            generation_kwargs["additional_instructions_text"] = (
+                fallback_text + self.additional_instructions
+            )
+
+        response, prompt_token_count, response_token_count, self.prompt = (
+            self.agent_completion.generate_tests(**generation_kwargs)
         )
 
         self.total_input_token_count += prompt_token_count

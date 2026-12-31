@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 
@@ -6,7 +7,11 @@ from dynaconf import Dynaconf
 
 from coveragent import cli_ui
 from coveragent.coveragent import CoverAgent
-from coveragent.settings.config_loader import get_settings
+from coveragent.settings.config_loader import (
+    extract_settings_file_arg,
+    get_environment_overrides,
+    get_settings,
+)
 from coveragent.settings.config_schema import CoverAgentConfig
 from coveragent.version import __version__
 
@@ -20,8 +25,26 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
     """
     parser = argparse.ArgumentParser(description=f"CoverAgent v{__version__}")
 
+    parser.add_argument(
+        "--settings-file",
+        default=None,
+        help="Path to a user settings TOML file.",
+    )
+
     # Accepts from environment variables first
-    log_db_path = os.getenv("LOG_DB_PATH") or settings.get("log_db_path")
+    environment_overrides = get_environment_overrides()
+    log_db_path = environment_overrides.get(
+        "log_db_path", settings.get("log_db_path")
+    )
+
+    def setting_default(name, fallback=None):
+        try:
+            value = settings.get(name)
+        except KeyError:
+            value = None
+        if value is None:
+            value = fallback
+        return environment_overrides.get(name, value)
 
     required = not interactive
 
@@ -83,10 +106,18 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             ),
         ),
         (
+            "--data-sources",
+            dict(
+                type=json.loads,
+                default=setting_default("data_sources"),
+                help="JSON array or object defining external data sources.",
+            ),
+        ),
+        (
             "--coverage-type",
             dict(
                 type=str,
-                default=settings.get("coverage_type"),
+                default=setting_default("coverage_type"),
                 help="Type of coverage report. Default: %(default)s.",
             ),
         ),
@@ -94,7 +125,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--report-filepath",
             dict(
                 type=str,
-                default=settings.get("report_filepath"),
+                default=setting_default("report_filepath"),
                 help="Path to the output report file. Default: %(default)s.",
             ),
         ),
@@ -102,7 +133,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--desired-coverage",
             dict(
                 type=int,
-                default=settings.get("desired_coverage"),
+                default=setting_default("desired_coverage"),
                 help="The desired coverage percentage. Default: %(default)s.",
             ),
         ),
@@ -110,7 +141,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--max-iterations",
             dict(
                 type=int,
-                default=settings.get("max_iterations"),
+                default=setting_default("max_iterations"),
                 help="The maximum number of iterations. Default: %(default)s.",
             ),
         ),
@@ -118,7 +149,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--max-run-time-sec",
             dict(
                 type=int,
-                default=settings.get("max_run_time_sec"),
+                default=setting_default("max_run_time_sec"),
                 help=(
                     "Maximum time (in seconds) allowed for test execution. Overrides the value in configuration.toml "
                     "if provided. Default: %(default)s."
@@ -137,7 +168,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--model",
             dict(
                 type=str,
-                default=settings.get("model"),
+                default=setting_default("model"),
                 help="Which LLM model to use. Default: %(default)s.",
             ),
         ),
@@ -145,7 +176,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--api-base",
             dict(
                 type=str,
-                default=settings.get("api_base"),
+                default=setting_default("api_base"),
                 help="The API url to use for Ollama or Hugging Face. Default: %(default)s.",
             ),
         ),
@@ -160,7 +191,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--run-tests-multiple-times",
             dict(
                 type=int,
-                default=settings.get("run_tests_multiple_times"),
+                default=setting_default("run_tests_multiple_times"),
                 help="Number of times to run the tests generated by CoverAgent. Default: %(default)s.",
             ),
         ),
@@ -176,7 +207,7 @@ def parse_args(settings: Dynaconf, interactive: bool = False) -> argparse.Namesp
             "--branch",
             dict(
                 type=str,
-                default=settings.get("branch"),
+                default=setting_default("branch"),
                 help="The branch to compare against when using --diff-coverage. Default: %(default)s.",
             ),
         ),
@@ -240,7 +271,8 @@ def main():
         or (len(sys.argv) == 1 and cli_ui.is_interactive_terminal())
     )
 
-    settings = get_settings().get("default")
+    requested_settings_file = extract_settings_file_arg()
+    settings = get_settings(requested_settings_file).get("default")
     args = parse_args(settings, interactive=interactive_mode)
 
     if getattr(args, "interactive", False):

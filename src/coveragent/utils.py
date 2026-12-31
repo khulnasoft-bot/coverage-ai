@@ -204,6 +204,11 @@ def parse_args_full_repo(settings: Dynaconf) -> argparse.Namespace:
     Parse command line arguments.
     """
     parser = argparse.ArgumentParser(description=f"CoverAgent v{__version__}")
+    parser.add_argument(
+        "--settings-file",
+        default=None,
+        help="Path to a user settings TOML file.",
+    )
 
     # Accepts from environment variables first
     log_db_path = os.getenv("LOG_DB_PATH") or settings.get("log_db_path")
@@ -375,14 +380,26 @@ def find_test_files(args) -> list:
     """
     Scan the project directory for test files.
     """
-    project_dir = args.project_root
+    project_dir = os.path.abspath(os.fspath(args.project_root))
     language = args.project_language
+    max_test_files = getattr(args, "max_test_files_allowed_to_analyze", 20)
+    if max_test_files is None:
+        max_test_files = 20
+    if max_test_files < 0:
+        max_test_files = 0
 
     # If a specific test file is provided, return it
     if hasattr(args, "test_file") and args.test_file:
-        full_path = os.path.join(project_dir, args.test_file)
+        full_path = (
+            args.test_file
+            if os.path.isabs(args.test_file)
+            else os.path.join(project_dir, args.test_file)
+        )
+        full_path = os.path.abspath(full_path)
         if os.path.exists(full_path):
             print(f"\nExtending the test file: `{full_path}`\n")
+            if os.path.isabs(args.test_file):
+                return [full_path]
             return [args.test_file]
         else:
             print(f"Test file not found: `{full_path}`, exiting.\n")
@@ -397,36 +414,59 @@ def find_test_files(args) -> list:
             print(f"Test folder not found: `{full_path}`, exiting.\n")
             exit(-1)
 
-    MAX_TEST_FILES = args.max_test_files_allowed_to_analyze
     test_files = []
+    test_folder = getattr(args, "test_folder", None)
+
+    if max_test_files == 0:
+        return test_files
+
     for root, dirs, files in os.walk(project_dir):
-        # Check if the current directory is a 'test' directory
-        if not is_forbidden_directory(root.__add__(os.sep), language):
-            if hasattr(args, "test_folder") and args.test_folder:
-                if args.test_folder not in root:
+        if is_forbidden_directory(root + os.sep, language):
+            continue
+
+        if test_folder:
+            test_folder_path = os.path.abspath(
+                test_folder
+                if os.path.isabs(test_folder)
+                else os.path.join(project_dir, test_folder)
+            )
+            try:
+                if (
+                    os.path.commonpath([os.path.abspath(root), test_folder_path])
+                    != test_folder_path
+                ):
                     continue
-            if "test" in root.split(os.sep):
-                for file in files:
-                    if filename_to_lang(file) == language:
-                        test_files.append(os.path.join(root, file))
-            else:
-                # Check if any file contains 'test' in its name
-                for file in files:
-                    if "test" in file:
-                        if filename_to_lang(file) == language:
-                            test_files.append(os.path.join(root, file))
+            except ValueError:
+                continue
+
+        path_parts = {
+            part.lower()
+            for part in os.path.relpath(root, project_dir).split(os.sep)
+            if part not in ("", ".")
+        }
+        in_test_directory = bool(path_parts & {"test", "tests", "spec", "specs"})
+
+        for file in files:
+            if filename_to_lang(file) != language:
+                continue
+
+            file_stem = os.path.splitext(file)[0].lower()
+            in_test_name = "test" in file_stem or "spec" in file_stem
+            if in_test_directory or in_test_name:
+                test_files.append(os.path.join(project_dir, os.path.relpath(os.path.join(root, file), project_dir)))
+
         if (
-            len(test_files) >= MAX_TEST_FILES
-            and args.look_for_oldest_unchanged_test_file
+            len(test_files) >= max_test_files
+            and getattr(args, "look_for_oldest_unchanged_test_file", False)
         ):
             print(
-                f"Found {len(test_files)} test files. Stopping at {MAX_TEST_FILES} test files."
+                f"Found {len(test_files)} test files. Stopping at {max_test_files} test files."
             )
             break
 
-    if args.look_for_oldest_unchanged_test_file:
+    if getattr(args, "look_for_oldest_unchanged_test_file", False):
         test_files.sort(key=os.path.getmtime)
-        test_files = test_files[:MAX_TEST_FILES]
+    test_files = test_files[:max_test_files]
 
     return test_files
 

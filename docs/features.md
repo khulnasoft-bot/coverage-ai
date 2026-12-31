@@ -1,5 +1,22 @@
 # CoverAgent Feature Flags
 
+## Test Generation Scenarios
+
+Test generation considers scenario classes that are relevant to the source code:
+
+- Happy paths and representative inputs
+- Boundary values, empty and single-item collections, and minimum/maximum values
+- Invalid inputs, malformed data, missing values, and validation failures
+- Exceptions, error returns, fallback behavior, and cleanup
+- State transitions and repeated or order-dependent calls
+- Mocked external dependencies and side effects
+- Asynchronous behavior and timeouts
+- Concurrency only when explicitly supported by the source code
+- Parameterized or table-driven cases
+- Local integration behavior
+
+Generated tests are kept deterministic and self-contained. The agent uses the existing test framework, mocks clocks or external services when appropriate, avoids duplicate scenarios, and omits scenarios that cannot be tested safely from the available context.
+
 ## Features Overview
 
 ### 1. Diff-Based Coverage

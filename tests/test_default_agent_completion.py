@@ -40,6 +40,55 @@ class TestDefaultAgentCompletion:
             mock_build_prompt.assert_called_once()
             mock_caller.call_model.assert_called_once()
 
+    def test_analyze_code_behavior_calls_behavior_prompt_first(self):
+        mock_caller = MagicMock()
+        mock_caller.call_model.return_value = (
+            "purpose: divide a value\nboundaries_and_errors: divide by zero",
+            25,
+            10,
+        )
+        agent = DefaultAgentCompletion(caller=mock_caller)
+
+        result = agent.analyze_code_behavior(
+            source_file_name="src/example.py",
+            source_file="def divide(a, b):\n    return a / b",
+            language="python",
+            test_file="",
+            test_file_name="tests/test_example.py",
+            code_coverage_report="line 2 not covered",
+            testing_framework="pytest",
+        )
+
+        assert result[0].startswith("purpose:")
+        assert result[1:] == (25, 10, result[3])
+        mock_caller.call_model.assert_called_once()
+        prompt = mock_caller.call_model.call_args.args[0]
+        assert "Analyze the behavior" in prompt["user"]
+        assert "Do not propose test code" in prompt["user"]
+
+    def test_test_generation_prompt_includes_behavior_analysis(self):
+        mock_caller = MagicMock()
+        agent = DefaultAgentCompletion(caller=mock_caller)
+
+        prompt = agent._build_prompt(
+            "test_generation_prompt",
+            source_file_name="src/example.py",
+            max_tests=4,
+            source_file_numbered="1 def divide(a, b):",
+            code_coverage_report="line 1 not covered",
+            language="python",
+            test_file="",
+            test_file_name="tests/test_example.py",
+            testing_framework="pytest",
+            additional_instructions_text="",
+            additional_includes_section="",
+            failed_tests_section="",
+            behavior_analysis="boundaries_and_errors: division by zero",
+        )
+
+        assert "## Behavior Analysis" in prompt["user"]
+        assert "division by zero" in prompt["user"]
+
     def test_adapt_test_command_success(self):
         """
         Test the adapt_test_command_for_a_single_test_via_ai method to ensure it correctly
@@ -102,6 +151,42 @@ class TestDefaultAgentCompletion:
             assert "Could not find valid system/user prompt settings" in str(
                 exc_info.value
             )
+
+    def test_test_generation_prompt_covers_additional_scenarios(self):
+        mock_caller = MagicMock()
+        agent = DefaultAgentCompletion(caller=mock_caller)
+
+        prompt = agent._build_prompt(
+            "test_generation_prompt",
+            source_file_name="src/example.py",
+            max_tests=4,
+            source_file_numbered="1 def example(value):",
+            code_coverage_report="line 1 not covered",
+            language="python",
+            test_file="",
+            test_file_name="tests/test_example.py",
+            testing_framework="pytest",
+            additional_instructions_text="",
+            additional_includes_section="",
+            failed_tests_section="",
+        )
+
+        user_prompt = prompt["user"]
+        for scenario in (
+            "Happy paths",
+            "Boundary values",
+            "Invalid inputs",
+            "exceptions",
+            "State transitions",
+            "External dependencies",
+            "Asynchronous behavior",
+            "Concurrency",
+            "Parameterized",
+            "Integration",
+        ):
+            assert scenario in user_prompt
+        assert "Keep tests deterministic and isolated" in user_prompt
+        assert "error handling" in user_prompt
 
     def test_build_prompt_valid_settings(self):
         """

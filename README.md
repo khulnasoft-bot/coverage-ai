@@ -139,6 +139,70 @@ Running `coveragent` with no arguments in a terminal (or passing `--interactive`
 coveragent --interactive
 ```
 
+### Settings file
+
+CoverAgent loads project settings from `.coveragent.toml` in the current
+directory. `coveragent.toml` and `coverage-ai.toml` are also recognized. Use
+`--settings-file <path>` or set `COVERAGENT_SETTINGS_FILE` to select a specific
+file.
+
+Settings use a TOML `[default]` table:
+
+```toml
+[default]
+model = "gpt-4o-2024-11-20"
+api_base = "http://localhost:11434"
+desired_coverage = 70
+max_iterations = 3
+coverage_type = "cobertura"
+```
+
+See [`coveragent.toml.example`](coveragent.toml.example) for a complete example.
+Invalid TOML, unknown settings, and invalid setting types fail with an error.
+
+Precedence is highest to lowest: command-line arguments, `COVERAGENT_*`
+environment variables (and `LOG_DB_PATH` for `log_db_path`), the project settings
+file, then the bundled defaults.
+
+### External I/O context
+
+Test generation can optionally collect I/O examples from an HTTP API. Configure
+one or more sources in the settings file:
+
+```toml
+[[default.data_sources]]
+name = "orders-api"
+type = "http"
+url = "https://api.example.com/orders?status=failed"
+method = "GET"
+timeout = 10
+headers = { Authorization = "Bearer ${ORDERS_API_TOKEN}" }
+max_bytes = 65536
+max_chars = 12000
+```
+
+Supported types are `http`, `api`, and `http_api`. API responses are treated as
+untrusted context, truncated to `max_bytes`/`max_chars`, and excluded from
+generated instructions. Keys with secret-like names and bearer/API-key values
+are redacted before prompts are built. Missing environment variables expand to
+an empty string, so configure credentials and restrict network access before
+running. Source failures are reported in the prompt and generation continues.
+
+`COVERAGENT_DATA_SOURCES` accepts a JSON array or object. The `--data-sources`
+CLI option accepts the same JSON shape.
+
+Custom integrations can be registered at runtime:
+
+```python
+from coveragent.data_sources import DataSourceManager, SourceIntegration
+
+class MySource(SourceIntegration):
+    def extract(self, context):
+        return '{"request": {"status": "ok"}, "response": 200}'
+
+DataSourceManager.register_type("my_source", MySource)
+```
+
 #### Python
 
 Follow the steps in the README.md file located in the `templated_tests/python_fastapi/` directory to setup an environment, then return to the root of the repository, and run the following command to add tests to the **python fastapi** example:
@@ -295,6 +359,7 @@ See [Contributing](CONTRIBUTING.md) for more information on how to contribute to
 ## Documentation
 * [Instructions for Adding Another Coverage Type to the `CoverageProcessor` Class](docs/add_new_coverage_type_instructions.md)
 * [Using a Test Database with CoverAgent](docs/database_usage.md)
+* [CI Connectors](docs/ci_connectors.md)
 * [CoverAgent Feature Flags](docs/features.md)
 * [Repo Coverage](docs/repo_coverage.md)
 * [Top Level Sequence Diagram](docs/top_level_sequence_diagram.md)
@@ -306,16 +371,16 @@ Below is the roadmap of planned features, with the current implementation status
 
 - [x] Automatically generates unit tests for your software projects, utilizing advanced AI models to ensure comprehensive test coverage and quality assurance. (similar to Meta)
   - [x] Being able to generate tests for different programming languages
-  - [ ] Being able to deal with a large variety of testing scenarios
-  - [ ] Generate a behavior analysis for the code under test, and generate tests accordingly
+  - [x] Being able to deal with a large variety of testing scenarios
+  - [x] Generate a behavior analysis for the code under test, and generate tests accordingly
   - [x] Check test flakiness, e.g. by running 5 times as suggested by TestGen-LLM
 - [ ] Cover more test generation pains
   - [ ] Generate new tests that are focused on the PR changeset
   - [ ] Run over an entire repo/code-base and attempt to enhance all existing test suites
 - [ ] Improve usability
-  - [ ] Connectors for GitHub Actions, Jenkins, CircleCI, Travis CI, and more
+  - [x] Connectors for GitHub Actions, Jenkins, CircleCI, and Travis CI
   - [ ] Integrate into databases, APIs, OpenTelemetry and other sources of data to extract relevant i/o for the test generation
-  - [ ] Add a setting file
+  - [x] Add a setting file
 
 
 ## KhulnaSoft

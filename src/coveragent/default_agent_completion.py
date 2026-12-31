@@ -53,6 +53,14 @@ class DefaultAgentCompletion(AgentCompletionABC):
         from jinja2 import Environment, StrictUndefined
 
         environment = Environment(undefined=StrictUndefined, autoescape=True)
+        for optional_variable in (
+            "additional_instructions_text",
+            "additional_includes_section",
+            "failed_tests_section",
+            "behavior_analysis",
+            "data_source_context",
+        ):
+            kwargs.setdefault(optional_variable, "")
 
         try:
             # 1. Fetch the prompt config from your TOML-based settings
@@ -94,6 +102,8 @@ class DefaultAgentCompletion(AgentCompletionABC):
         additional_instructions_text: str = None,
         additional_includes_section: str = None,
         failed_tests_section: str = None,
+        behavior_analysis: str = None,
+        data_source_context: str = None,
     ) -> Tuple[str, int, int, str]:
         """
         Generates additional unit tests using the 'test_generation_prompt.toml' template.
@@ -135,6 +145,32 @@ class DefaultAgentCompletion(AgentCompletionABC):
             additional_instructions_text=additional_instructions_text,
             additional_includes_section=additional_includes_section,
             failed_tests_section=failed_tests_section,
+            behavior_analysis=behavior_analysis,
+            data_source_context=data_source_context,
+        )
+        response, prompt_tokens, completion_tokens = self.caller.call_model(prompt)
+        return response, prompt_tokens, completion_tokens, prompt["user"]
+
+    def analyze_code_behavior(
+        self,
+        source_file_name: str,
+        source_file: str,
+        language: str,
+        test_file: str,
+        test_file_name: str,
+        code_coverage_report: str,
+        testing_framework: str,
+    ) -> Tuple[str, int, int, str]:
+        """Generate a structured behavioral analysis before test generation."""
+        prompt = self._build_prompt(
+            file="behavior_analysis_prompt",
+            source_file_name=source_file_name,
+            source_file=source_file,
+            language=language,
+            test_file=test_file,
+            test_file_name=test_file_name,
+            code_coverage_report=code_coverage_report,
+            testing_framework=testing_framework,
         )
         response, prompt_tokens, completion_tokens = self.caller.call_model(prompt)
         return response, prompt_tokens, completion_tokens, prompt["user"]
